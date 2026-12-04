@@ -26,11 +26,11 @@ vi.mock('./settings', () => ({
   setEnabled: vi.fn(),
 }));
 
-import { applyToAllStations, resetProcessed, scheduleApplyToAllStations } from './naming';
+import { applyToAllStations, scheduleApplyToAllStations } from './naming';
+import { resetRecords } from './records';
 import type { ModdingAPI } from './types/api';
 import type { Station, Route } from './types/game-state';
 import type { NameCandidate } from './types/naming';
-import type { MainStoreState, UpdateStationNamePayload } from './types/store';
 
 function makeStation(over: Partial<Station> = {}): Station {
   return {
@@ -52,30 +52,26 @@ function makeCandidate(name: string): NameCandidate {
   return { name, source: 'neighborhood', distanceM: 100, score: 0.8 };
 }
 
-// A stand-in for the game's Zustand store: updateStationName mutates the live
-// stations array exactly like the real action does.
-function installGameStore(stations: Station[]): MainStoreState {
-  const store: MainStoreState = {
-    stations,
-    updateStationName(id: string, payload: UpdateStationNamePayload) {
-      const station = this.stations.find((s) => s.id === id);
-      if (station && payload.type === 'newName') station.name = payload.newName;
-    },
-  };
-  (globalThis as Record<string, unknown>).__subwayBuilder_storeCallbacks__ = { getState: () => store };
-  return store;
-}
-
+// A stand-in for the game: actions.renameStation mutates the live stations
+// array exactly like the real action does.
 function makeApi(stations: Station[], routes: Route[] = []): ModdingAPI {
   return {
     utils: { getMap: () => ({}), getCityCode: () => 'NYC' },
+    actions: {
+      renameStation(id: string, newName: string) {
+        const station = stations.find((s) => s.id === id);
+        if (!station) return false;
+        station.name = newName;
+        return true;
+      },
+    },
     gameState: { getStations: () => stations, getRoutes: () => routes },
   } as unknown as ModdingAPI;
 }
 
 beforeEach(() => {
   vi.useFakeTimers();
-  resetProcessed();
+  resetRecords();
   mockCandidates.mockReturnValue([makeCandidate('Greenpoint')]);
 });
 
@@ -84,10 +80,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('naming integration (real store bridge)', () => {
+describe('naming integration (fake game)', () => {
   it('a deferred rename survives the game recomputing names after the hook', async () => {
     const stations = [makeStation()];
-    installGameStore(stations);
     const api = makeApi(stations);
 
     scheduleApplyToAllStations(api);
@@ -102,7 +97,6 @@ describe('naming integration (real store bridge)', () => {
 
   it('demonstrates the hazard: a synchronous rename is clobbered', async () => {
     const stations = [makeStation()];
-    installGameStore(stations);
     const api = makeApi(stations);
 
     await applyToAllStations(api);
@@ -114,7 +108,6 @@ describe('naming integration (real store bridge)', () => {
 
   it('does not revert a manual rename once the mod has named a station', async () => {
     const stations = [makeStation()];
-    installGameStore(stations);
     const api = makeApi(stations);
 
     scheduleApplyToAllStations(api);
@@ -136,7 +129,6 @@ describe('naming integration (real store bridge)', () => {
       makeStation({ id: 's1' }),
       makeStation({ id: 's2', trackGroupId: 'g2', name: 'Other Rd' }),
     ];
-    installGameStore(stations);
     const api = makeApi(stations);
 
     scheduleApplyToAllStations(api);

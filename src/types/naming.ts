@@ -17,9 +17,11 @@ import type { Coordinate } from './core';
  *
  * - `neighborhood`: nearest neighborhood/suburb label (original behavior)
  * - `street`: nearest road label or computed cross-street pair
+ * - `landmark`: nearest named landmark building (stations, civic and cultural
+ *   buildings) or park, falling back to the neighborhood
  * - `sequential`: line-position-based numbering or compass progression (opt-in)
  */
-export type NamingMode = 'neighborhood' | 'street' | 'sequential';
+export type NamingMode = 'neighborhood' | 'street' | 'landmark' | 'sequential';
 
 /**
  * How to disambiguate when the top candidate name is already taken.
@@ -40,7 +42,7 @@ export type DisambiguationStyle = 'compass' | 'hyphen' | 'sequential' | 'auto';
  */
 export type SequentialFormat = 'number' | 'compass' | 'alpha';
 
-/** The full settings object, persisted to localStorage. */
+/** The full settings object, persisted to mod storage. */
 export interface NamingSettings {
   /** Master toggle — when off, the mod does nothing. */
   enabled: boolean;
@@ -73,7 +75,8 @@ export type CandidateSource =
   | 'suburb'
   | 'road'
   | 'water'
-  | 'park';
+  | 'park'
+  | 'landmark';
 
 /**
  * A scored name candidate for a station. Strategies produce these; the
@@ -125,6 +128,24 @@ export interface StrategyContext {
    * or null if route ordering is unavailable.
    */
   routeStationOrder?: string[] | null;
+  /**
+   * `api.gameState.getStreetsAt`, when the game provides it: road segments
+   * within a radius of a coordinate, nearest first, each with `distanceMeters`.
+   * Unlike tile queries it works anywhere in the city, on screen or not.
+   */
+  streetsAt?: ((coords: Coordinate, radiusM: number) => Array<Record<string, unknown>>) | null;
+  /**
+   * `api.gameState.getBuildingsAt`, when the game provides it: the buildings
+   * whose footprint covers a coordinate, with their OSM tags.
+   */
+  buildingsAt?: ((coords: Coordinate) => Promise<BuildingHit[]>) | null;
+}
+
+/** One building from `api.gameState.getBuildingsAt`. */
+export interface BuildingHit {
+  osmId: number;
+  tags: Record<string, string>;
+  demolished: boolean;
 }
 
 /**

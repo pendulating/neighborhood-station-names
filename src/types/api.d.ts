@@ -1,5 +1,14 @@
 /** Subway Builder Modding API v1.0.0 */
 
+/** Storage bound to one mod id, from `api.storage.scoped()`. */
+export interface ScopedStorage {
+  get<T = unknown>(key: string, defaultValue?: T): Promise<T | undefined>;
+  set(key: string, value: unknown): Promise<void>;
+  delete(key: string): Promise<void>;
+  keys(): Promise<string[]>;
+  modId: string | null;
+}
+
 import type { Coordinate, GameSpeed } from './core';
 import type {
   Station,
@@ -204,6 +213,15 @@ export interface ModdingAPI {
   // ---------------------------------------------------------------------------
 
   ui: {
+    /** Add a top-bar icon button that toggles a panel anchored under it. */
+    addToolbarPanel?(options: {
+      id: string;
+      icon: string;
+      tooltip?: string;
+      title?: string;
+      width?: number;
+      render: React.ComponentType;
+    }): void;
     // -- Component registration --
 
     /** Register a custom React component at a UI placement. */
@@ -304,8 +322,10 @@ export interface ModdingAPI {
     onMapReady(callback: (map: maplibregl.Map) => void): void;
     /** Called when a station is constructed. */
     onStationBuilt(callback: (station: Station) => void): void;
+    /** Called when the UI navigates to a station details panel. */
+    onStationSelected?(callback: (station: Station) => void): void;
     /** Called when a station is deleted. */
-    onStationDeleted(callback: (stationId: string) => void): void;
+    onStationDeleted(callback: (stationId: string, stationName: string) => void): void;
     /** Called when a new route is created. */
     onRouteCreated(callback: (route: Route) => void): void;
     /** Called when a route is deleted. */
@@ -367,6 +387,14 @@ export interface ModdingAPI {
     getBonds(): Bond[];
     /** Set a speed multiplier for a specific game speed. */
     setSpeedMultiplier(speed: GameSpeed, multiplier: number): void;
+    /**
+     * Set a station's display name and recompute station groups.
+     * Returns true on success, false for bad arguments / unknown station,
+     * and undefined during an active daily challenge.
+     */
+    renameStation?(stationId: string, newName: string): boolean | undefined;
+    /** Set (string) or clear (null) a station group's custom name. */
+    renameStationGroup?(groupId: string, name: string | null): boolean | undefined;
   };
 
   // ---------------------------------------------------------------------------
@@ -375,7 +403,7 @@ export interface ModdingAPI {
 
   gameState: {
     /** Get all stations. */
-    getStations(): Station[];
+    getStations(options?: { includeTempRoutes?: boolean }): Station[];
     /** Get all routes. */
     getRoutes(): Route[];
     /** Get all tracks. */
@@ -416,6 +444,14 @@ export interface ModdingAPI {
     getStationRidership(stationId?: string | null): StationRidership;
     /** Get ridership broken down by station for a specific route. */
     getRouteRidership(routeId?: string | null): RouteRidership;
+    /** Road segments within radiusMeters (default 25) of a coordinate, nearest first. */
+    getStreetsAt?(coord: Coordinate, radiusMeters?: number): Array<Record<string, unknown>>;
+    /** Buildings whose footprint covers a coordinate, with OSM tags. */
+    getBuildingsAt?(coord: Coordinate): Promise<Array<{ osmId: number; tags: Record<string, string>; demolished: boolean }>>;
+    /** The other member ids of the station group containing stationId. */
+    getSiblingStationIds?(stationId: string): string[];
+    /** The playthrough's session id (UUID), stable across save/load. */
+    getGameSessionId?(): string | null;
   };
 
   // ---------------------------------------------------------------------------
@@ -473,13 +509,18 @@ export interface ModdingAPI {
    */
   storage: {
     /** Store a JSON-serializable value. */
-    set(key: string, value: unknown): Promise<void>;
+    set(key: string, value: unknown, modId?: string): Promise<void>;
     /** Retrieve a stored value, or the default if not found. */
-    get<T = unknown>(key: string, defaultValue?: T): Promise<T>;
+    get<T = unknown>(key: string, defaultValue?: T, modId?: string): Promise<T | undefined>;
     /** Delete a stored value. */
-    delete(key: string): Promise<void>;
+    delete(key: string, modId?: string): Promise<void>;
     /** Get all stored keys. */
-    keys(): Promise<string[]>;
+    keys(modId?: string): Promise<string[]>;
+    /**
+     * Capture the active mod id now. Storage calls made after an `await` or
+     * from a UI handler have no mod context, so call this at script top level.
+     */
+    scoped?(): ScopedStorage;
   };
 
   // ---------------------------------------------------------------------------

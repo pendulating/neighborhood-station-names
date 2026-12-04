@@ -161,3 +161,85 @@ describe('settings', () => {
     expect(settings.radiusM).toBe(500);
   });
 });
+describe('settings with mod storage (api.storage.scoped())', () => {
+  function makeBackend(initial: Record<string, unknown> = {}) {
+    const data = new Map(Object.entries(initial));
+    return {
+      data,
+      get: vi.fn(async (key: string) => data.get(key)),
+      set: vi.fn(async (key: string, value: unknown) => {
+        data.set(key, value);
+      }),
+    };
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('loads settings from mod storage', async () => {
+    const backend = makeBackend({ settings: { enabled: false, mode: 'street', radiusM: 700 } });
+    const { initSettings, getSettings } = await loadSettings();
+
+    await initSettings(backend as never);
+    expect(getSettings()).toMatchObject({ enabled: false, mode: 'street', radiusM: 700 });
+    expect(backend.set).not.toHaveBeenCalled();
+  });
+
+  it('migrates a legacy localStorage value into mod storage once', async () => {
+    setStored({ enabled: false, mode: 'sequential' });
+    const backend = makeBackend();
+    const { initSettings, getSettings } = await loadSettings();
+
+    await initSettings(backend as never);
+    expect(getSettings()).toMatchObject({ enabled: false, mode: 'sequential' });
+    expect(backend.set).toHaveBeenCalledTimes(1);
+    expect(backend.data.get('settings')).toMatchObject({ enabled: false, mode: 'sequential' });
+  });
+
+  it('uses defaults (and writes nothing) when neither store has a value', async () => {
+    const backend = makeBackend();
+    const { initSettings, getSettings } = await loadSettings();
+
+    expect(await initSettings(backend as never)).toMatchObject({ enabled: true, mode: 'neighborhood' });
+    expect(getSettings().radiusM).toBe(500);
+    expect(backend.set).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the legacy value when mod storage throws', async () => {
+    setStored({ mode: 'street' });
+    const backend = makeBackend();
+    backend.get.mockRejectedValueOnce(new Error('ipc down'));
+    const { initSettings, getSettings } = await loadSettings();
+
+    await initSettings(backend as never);
+    expect(getSettings().mode).toBe('street');
+  });
+
+  it('persists updates to mod storage, not localStorage', async () => {
+    const backend = makeBackend();
+    const { initSettings, updateSettings } = await loadSettings();
+    await initSettings(backend as never);
+
+    updateSettings({ radiusM: 250 });
+    expect(backend.data.get('settings')).toMatchObject({ radiusM: 250 });
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  it('swallows mod storage write failures', async () => {
+    const backend = makeBackend();
+    backend.set.mockRejectedValue(new Error('disk full'));
+    const { initSettings, updateSettings, getSettings } = await loadSettings();
+    await initSettings(backend as never);
+
+    updateSettings({ radiusM: 250 });
+    await Promise.resolve();
+    expect(getSettings().radiusM).toBe(250);
+  });
+
+  it('works with no backend (browser / older game)', async () => {
+    setStored({ mode: 'street' });
+    const { initSettings } = await loadSettings();
+    expect((await initSettings(null)).mode).toBe('street');
+  });
+});

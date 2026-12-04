@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getStore, setStationName, refreshStationName } from './store';
 import type { StoreCallbacks } from './types/store';
+import type { ModdingAPI } from './types/api';
+
+/** An API without actions.renameStation (older game builds). */
+const legacyApi = { actions: {} } as unknown as ModdingAPI;
+
+function apiWithRename(renameStation: (...args: unknown[]) => unknown): ModdingAPI {
+  return { actions: { renameStation } } as unknown as ModdingAPI;
+}
 
 function installBridge(bridge: unknown): void {
   (globalThis as Record<string, unknown>).__subwayBuilder_storeCallbacks__ = bridge;
@@ -41,20 +49,47 @@ describe('getStore', () => {
   });
 });
 
-describe('setStationName', () => {
+describe('setStationName via api.actions.renameStation', () => {
+  it('calls the official action and reports success', () => {
+    const rename = vi.fn(() => true);
+    const updateStationName = vi.fn();
+    installBridge({ getState: () => ({ stations: [], updateStationName }) });
+
+    expect(setStationName(apiWithRename(rename), 's1', 'Greenpoint')).toBe(true);
+    expect(rename).toHaveBeenCalledWith('s1', 'Greenpoint');
+    expect(updateStationName).not.toHaveBeenCalled();
+  });
+
+  it('treats false (bad args / unknown station) as not renamed', () => {
+    expect(setStationName(apiWithRename(() => false), 's1', 'Greenpoint')).toBe(false);
+  });
+
+  it('treats undefined (active daily challenge) as not renamed', () => {
+    expect(setStationName(apiWithRename(() => undefined), 's1', 'Greenpoint')).toBe(false);
+  });
+
+  it('returns false when the action throws', () => {
+    const rename = () => {
+      throw new Error('boom');
+    };
+    expect(setStationName(apiWithRename(rename), 's1', 'Greenpoint')).toBe(false);
+  });
+});
+
+describe('setStationName fallback to the internal store', () => {
   beforeEach(() => {
     delete (globalThis as Record<string, unknown>).__subwayBuilder_storeCallbacks__;
   });
 
   it('returns false when the store is unavailable', () => {
-    expect(setStationName('s1', 'Greenpoint')).toBe(false);
+    expect(setStationName(legacyApi, 's1', 'Greenpoint')).toBe(false);
   });
 
   it('dispatches a newName payload identical to the in-game rename box', () => {
     const updateStationName = vi.fn();
     installBridge({ getState: () => ({ stations: [], updateStationName }) });
 
-    expect(setStationName('s1', 'Greenpoint')).toBe(true);
+    expect(setStationName(legacyApi, 's1', 'Greenpoint')).toBe(true);
     expect(updateStationName).toHaveBeenCalledTimes(1);
     expect(updateStationName).toHaveBeenCalledWith('s1', { type: 'newName', newName: 'Greenpoint' });
   });
@@ -68,7 +103,7 @@ describe('setStationName', () => {
         },
       }),
     });
-    expect(setStationName('s1', 'Greenpoint')).toBe(false);
+    expect(setStationName(legacyApi, 's1', 'Greenpoint')).toBe(false);
   });
 });
 

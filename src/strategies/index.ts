@@ -9,6 +9,7 @@
 import type { NamingMode, NamingStrategy } from '../types/naming';
 import { neighborhoodStrategy } from './neighborhood';
 import { streetStrategy } from './street';
+import { landmarkStrategy } from './landmark';
 import { sequentialStrategy } from './sequential';
 
 /**
@@ -18,6 +19,7 @@ import { sequentialStrategy } from './sequential';
 export const ALL_STRATEGIES: readonly NamingStrategy[] = [
   neighborhoodStrategy,
   streetStrategy,
+  landmarkStrategy,
   sequentialStrategy,
 ] as const;
 

@@ -38,6 +38,7 @@ const LAYER_WEIGHTS: Record<CandidateSource, number> = {
   park: 0.7,
   water: 0.5,
   road: 0.4,
+  landmark: 0.8, // produced by the landmark strategy, not by a label layer
 };
 
 /**

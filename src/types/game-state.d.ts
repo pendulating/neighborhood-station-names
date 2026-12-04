@@ -22,6 +22,10 @@ export interface Station {
   routeIds: string[];
   createdAt: number;
   nearbyStations: NearbyStation[];
+  /** Station type id; 'standard' unless the player picked another. */
+  stationType?: string;
+  /** True for a pocket (zero-platform) turnaround station where nobody boards. */
+  noBoarding?: boolean;
 }
 
 // =============================================================================

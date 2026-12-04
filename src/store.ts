@@ -1,11 +1,15 @@
 /**
- * Access to the game's internal main store.
+ * Station renaming.
  *
- * The public Modding API has no station-rename method, but the game exposes its
- * Zustand store via `globalThis.__subwayBuilder_storeCallbacks__.getState()` — the
- * same store the in-game rename box mutates. This module wraps that access.
+ * Renames go through the official `api.actions.renameStation`. Two things
+ * still need the game's internal Zustand store bridge
+ * (`globalThis.__subwayBuilder_storeCallbacks__.getState()`):
+ *  - `refreshStationName`: the public API has no "recompute the road-based
+ *    name" action (the in-game refresh button), and
+ *  - a fallback rename for game builds that predate `actions.renameStation`.
  */
 
+import type { ModdingAPI } from './types/api';
 import type { MainStoreState, UpdateStationNamePayload } from './types/store';
 
 /** Returns the live main store state, or null if the bridge isn't ready yet. */
@@ -21,10 +25,20 @@ export function getStore(): MainStoreState | null {
 }
 
 /**
- * Rename a station via the store (identical to the in-game rename box).
- * Returns true if the call was dispatched.
+ * Rename a station. Prefers `api.actions.renameStation`; falls back to the
+ * internal store on builds without it. Returns true only when the rename was
+ * accepted (the API returns `undefined` during a daily challenge, which counts
+ * as not renamed).
  */
-export function setStationName(stationId: string, newName: string): boolean {
+export function setStationName(api: ModdingAPI, stationId: string, newName: string): boolean {
+  const rename = api.actions?.renameStation;
+  if (typeof rename === 'function') {
+    try {
+      return rename.call(api.actions, stationId, newName) === true;
+    } catch {
+      return false;
+    }
+  }
   const store = getStore();
   if (!store) return false;
   try {
@@ -38,7 +52,7 @@ export function setStationName(stationId: string, newName: string): boolean {
 /**
  * Recompute a station's default road-based name (what the in-game refresh button
  * calls). Used to revert a station to its road name when keeping its neighborhood
- * name would duplicate another station on the same line.
+ * name would duplicate another station.
  */
 export function refreshStationName(stationId: string): boolean {
   const store = getStore();

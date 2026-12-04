@@ -19,6 +19,9 @@ export default defineConfig({
     setupFiles: ['./vitest.setup.ts'],
     include: ['src/**/*.test.ts'],
     restoreMocks: true,
+    // Node 25+ ships an experimental global localStorage that is undefined
+    // without --localstorage-file and shadows happy-dom's; turn it off.
+    execArgv: ['--no-experimental-webstorage'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],

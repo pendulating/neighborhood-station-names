@@ -10,7 +10,7 @@ export type BoundingBox = [minLon: number, minLat: number, maxLon: number, maxLa
 export type GameSpeed = 'slow' | 'normal' | 'fast' | 'ultrafast';
 
 /** Whether an entity is a placed blueprint or fully constructed. */
-export type BuildType = 'constructed' | 'blueprint';
+export type BuildType = 'constructed' | 'blueprint' | 'preview';
 
 /** Visual display state of a track segment. */
 export type DisplayType = 'blueprint' | 'constructed';

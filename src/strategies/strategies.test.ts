@@ -3,7 +3,8 @@ import { getStrategy, ALL_STRATEGIES } from './index';
 import { neighborhoodStrategy } from './neighborhood';
 import { streetStrategy } from './street';
 import { sequentialStrategy } from './sequential';
-import type { StrategyContext, NamingSettings, MaplibreLike } from '../types/naming';
+import { landmarkStrategy } from './landmark';
+import type { StrategyContext, NamingSettings, MaplibreLike, NameCandidate } from '../types/naming';
 
 function makeMap(features: Array<{ name: string; lng: number; lat: number; layer: string }>): MaplibreLike {
   return {
@@ -43,14 +44,15 @@ describe('getStrategy', () => {
     expect(getStrategy('neighborhood')).toBe(neighborhoodStrategy);
     expect(getStrategy('street')).toBe(streetStrategy);
     expect(getStrategy('sequential')).toBe(sequentialStrategy);
+    expect(getStrategy('landmark')).toBe(landmarkStrategy);
   });
 
   it('falls back to neighborhood for an unrecognised mode', () => {
     expect(getStrategy('bogus' as never)).toBe(neighborhoodStrategy);
   });
 
-  it('ALL_STRATEGIES contains exactly three strategies', () => {
-    expect(ALL_STRATEGIES).toHaveLength(3);
+  it('ALL_STRATEGIES contains exactly four strategies', () => {
+    expect(ALL_STRATEGIES).toHaveLength(4);
   });
 });
 
@@ -100,5 +102,63 @@ describe('streetStrategy', () => {
   it('returns empty when map is null', () => {
     const result = streetStrategy.candidates(makeCtx(null));
     expect(result).toEqual([]);
+  });
+});
+
+describe('streetStrategy with api.gameState.getStreetsAt', () => {
+  function ctxWithStreets(rows: Array<Record<string, unknown>> | (() => never)): StrategyContext {
+    const ctx = makeCtx(null);
+    ctx.streetsAt = typeof rows === 'function' ? rows : () => rows;
+    return ctx;
+  }
+
+  it('returns one candidate per distinct street, nearest first, ignoring the map', () => {
+    const ctx = ctxWithStreets([
+      { name: 'Broadway', distanceMeters: 40 },
+      { name: '5th Avenue', distanceMeters: 10 },
+      { name: 'Broadway', distanceMeters: 5 },
+    ]);
+    const result = streetStrategy.candidates(ctx) as NameCandidate[];
+    expect(result.map((c) => [c.name, c.distanceM])).toEqual([
+      ['Broadway', 5],
+      ['5th Avenue', 10],
+    ]);
+    expect(result.every((c) => c.source === 'road')).toBe(true);
+  });
+
+  it('skips unnamed, blank and out-of-radius segments', () => {
+    const ctx = ctxWithStreets([
+      { name: '  ', distanceMeters: 1 },
+      { distanceMeters: 2 },
+      { name: 'Far Rd', distanceMeters: 501 },
+      { name: 'No Distance' },
+      { name: 'Main St', distanceMeters: 100 },
+    ]);
+    const result = streetStrategy.candidates(ctx) as NameCandidate[];
+    expect(result.map((c) => c.name)).toEqual(['Main St']);
+  });
+
+  it('returns empty when getStreetsAt throws or returns nothing', () => {
+    expect(
+      streetStrategy.candidates(
+        ctxWithStreets(() => {
+          throw new Error('roads not loaded');
+        }),
+      ),
+    ).toEqual([]);
+    const ctx = makeCtx(null);
+    ctx.streetsAt = () => undefined as unknown as [];
+    expect(streetStrategy.candidates(ctx)).toEqual([]);
+  });
+
+  it('passes the station coords and search radius', () => {
+    const calls: unknown[][] = [];
+    const ctx = makeCtx(null);
+    ctx.streetsAt = (...args) => {
+      calls.push(args);
+      return [];
+    };
+    streetStrategy.candidates(ctx);
+    expect(calls).toEqual([[[-73.95, 40.73], 500]]);
   });
 });
